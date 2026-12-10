@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Visualize Solidity storage slots, spot packing waste, and estimate EVM storage gas offline.">
+<title>Solidity Storage Slot Packing &amp; Gas Visualizer</title>
+<style>
+:root{color-scheme:dark;--bg:#10141d;--panel:#191f2c;--ink:#edf2ff;--muted:#b2bfd5;--line:#364257;--accent:#9ee8ce}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:930px;margin:auto;padding:clamp(14px,4vw,36px)}h1{font-size:clamp(1.65rem,5vw,2.4rem);line-height:1.13;margin:.25em 0}h2{font-size:1.12rem;margin:0 0 .55em}
+section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:clamp(12px,3vw,20px);margin:16px 0}
+p{margin:.55em 0}.muted,small{color:var(--muted)}label{display:block;font-weight:650;margin-bottom:6px}
+textarea,input,pre{font:14px/1.55 ui-monospace,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:10px;width:100%}
+textarea{min-height:180px;resize:vertical}pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:.65em 0 0}
+.row,.stats{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.stats span{background:var(--bg);padding:5px 9px;border-radius:6px}
+button{font:inherit;font-weight:650;background:#263449;color:var(--ink);border:1px solid #536984;border-radius:7px;padding:8px 12px;cursor:pointer}
+button.primary{background:var(--accent);color:#10241f;border-color:transparent}button:disabled{opacity:.55;cursor:not-allowed}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.slot{display:grid;grid-template-columns:5.2rem minmax(0,1fr);gap:4px 8px;align-items:center;margin-top:10px}.slot small{grid-column:2;overflow-wrap:anywhere}
+.bar{display:flex;min-width:0;height:27px;border:1px solid var(--line);border-radius:5px;overflow:hidden}.bar span{flex:var(--w) 1 0;min-width:0;overflow:hidden;white-space:nowrap;text-align:center;color:#10141d;font:700 12px/25px ui-monospace,monospace;background:var(--c);box-shadow:inset -1px 0 #172027}
+.bar .pad{background:repeating-linear-gradient(135deg,#263144 0 4px,#45516a 4px 8px);color:white}
+.error{color:#ffb6b6}[hidden]{display:none!important}@media(max-width:440px){.slot{grid-template-columns:3.7rem minmax(0,1fr);font-size:.8rem}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Solidity Storage Slot Packing &amp; Gas Visualizer</h1><p class="muted">See where each byte lands, find unused space, and compare the cost of touching fewer slots. Runs offline.</p></header>
+<section aria-labelledby="source-label">
+<label id="source-label" for="source">Solidity declarations</label>
+<textarea id="source" spellcheck="false" aria-describedby="scope" placeholder="uint128 assets;&#10;address owner;&#10;uint128 shares;"></textarea>
+<p id="scope" class="muted">Paste a declaration list or one simple struct or contract body. Supports elementary types, mappings, strings, bytes, and dynamic arrays of supported types. Omit functions, inheritance, fixed arrays, user-defined types, initializers, constants, and immutables.</p>
+<div class="row"><button class="primary" id="analyze">Analyze</button><button id="sample">Sample data</button></div>
+<p id="status" role="status"></p>
+</section>
+<section id="results" hidden>
+<h2>Storage layout</h2>
+<p class="muted">Byte offset 0 (least significant) is on the left. Stripes mark unused bytes. Dynamic entries show only their 32-byte head; data stored elsewhere is not counted.</p>
+<div id="stats" class="stats"></div>
+<div id="slots"></div>
+<p id="gas"></p>
+<small>Berlin-or-later EVM: 2,100 gas per cold SLOAD and 22,100 per cold, clean zero → nonzero SSTORE. Estimates assume one operation per affected slot in separate read/write scenarios. No refunds, warm accesses, or packing-related read-modify-write overhead.</small>
+</section>
+<section>
+<h2>Pro tools</h2>
+<p id="lock" class="muted">Pro is locked.</p>
+<div class="row"><button id="reorder" disabled>Find tighter order</button><button id="export" disabled>Export Markdown audit</button></div>
+<p class="muted">Reorder before deployment only, unless you have a reviewed storage migration. Reordering can also change a public getter’s ABI.</p>
+<pre id="diff" hidden aria-live="polite"></pre>
+<label for="namespace" style="margin-top:14px">ERC-7201 namespace ID</label>
+<input id="namespace" placeholder="example.vault" spellcheck="false" autocomplete="off">
+<div class="row"><button id="calculate" disabled>Calculate root slot</button></div>
+<pre id="root" hidden aria-live="polite"></pre>
+</section>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), show=(el,text)=>{el.textContent=text;el.hidden=false;};
+const nf=n=>n.toLocaleString(), coldRead=2100, coldSet=22100;
+let fields=null, baseline=null, proposal=null;
+const unlocked=()=>!!window.AUTOVENTURE_PRO;
+function refresh(){
+  $('lock').textContent=unlocked()?'Pro unlocked.':'Pro is locked.';
+  $('reorder').disabled=$('export').disabled=!unlocked()||!fields;
+  $('calculate').disabled=!unlocked();
+  if(!unlocked()) $('diff').hidden=$('root').hidden=true;
+}
+window.onProUnlocked=refresh;
+function width(type){
+  type=type.trim().replace(/\s+/g,' ');
+  if(/\[\s*\]$/.test(type)){
+    const base=type.replace(/\[\s*\]$/,'').trim();
+    if(!/^mapping\b/.test(base)&&width(base))return [32,true];
+  }
+  if(/^(string|bytes)$/.test(type))return [32,true];
+  if(/^mapping\s*\(.+=>.+\)$/.test(type)){
+    let depth=0; for(const c of type){if(c==='(')depth++;if(c===')'&&--depth<0)return null;}
+    if(depth===0)return [32,true];
+  }
+  if(/^address( payable)?$/.test(type))return [20,false];
+  if(type==='bool')return [1,false];
+  let m=/^u?int([1-9]\d*)?$/.exec(type);
+  if(m){const bits=Number(m[1]||256);if(bits<=256&&bits%8===0)return [bits/8,false];}
+  m=/^bytes([1-9]\d*)$/.exec(type);
+  return m&&Number(m[1])<=32?[Number(m[1]),false]:null;
+}
+function parse(src){
+  if(src.length>20000)throw Error('Input exceeds 20,000 characters.');
+  src=src.replace(/\/\*[\s\S]*?\*\//g,' ').replace(/\/\/[^\n]*/g,' ').trim().replace(/^pragma\s+solidity\s+[^;]+;\s*/,'');
+  const wrap=/^(struct|contract)\s+[A-Za-z_$][\w$]*\s*\{([^{}]*)\}\s*$/.exec(src);
+  if(wrap)src=wrap[2].trim();
+  if(!src||!src.endsWith(';')||/[{}]/.test(src))throw Error('Enter simple declarations ending in semicolons.');
+  const parts=src.split(';').slice(0,-1), seen=new Set();
+  if(parts.length>160)throw Error('Analyze up to 160 declarations at a time.');
+  return parts.map((part,i)=>{
+    const text=part.trim(), m=/^([\s\S]+?)\s+([A-Za-z_$][\w$]*)$/.exec(text);
+    const info=m&&width(m[1].replace(/\s+(public|private|internal)\s*$/,''));
+    if(!info||seen.has(m[2]))throw Error(`Declaration ${i+1}: unsupported syntax or duplicate name.`);
+    seen.add(m[2]);return {text,name:m[2],bytes:info[0],head:info[1]};
+  });
+}
+function layout(list){
+  const slots=[];
+  for(const f of list){
+    let s=slots.at(-1);
+    if(!s||s.used+f.bytes>32){s={used:0,items:[]};slots.push(s);}
+    s.items.push({...f,offset:s.used});s.used+=f.bytes;
+  }
+  return slots;
+}
+function render(){
+  const n=baseline.length, padding=baseline.reduce((a,s)=>a+32-s.used,0);
+  $('stats').replaceChildren(...[`${n} slot${n===1?'':'s'}`,`${n*32-padding} layout bytes`,`${padding} unused bytes`].map(text=>{
+    const el=document.createElement('span');el.textContent=text;return el;
+  }));
+  $('slots').replaceChildren();
+  const colors=['#9ee8ce','#a9ccff','#f3c98e','#d6b5ff'];
+  baseline.forEach((s,i)=>{
+    const row=document.createElement('div'), label=document.createElement('b'), bar=document.createElement('div'), detail=document.createElement('small');
+    row.className='slot';label.textContent=`Slot ${i}`;bar.className='bar';bar.setAttribute('aria-hidden','true');
+    [...s.items,...(s.used<32?[{bytes:32-s.used,name:'pad',pad:true}]:[])].forEach((f,j)=>{
+      const el=document.createElement('span');el.style.setProperty('--w',f.bytes);el.style.setProperty('--c',colors[j%4]);
+      if(f.pad)el.className='pad';el.textContent=f.name;el.title=`${f.name}: ${f.bytes} B`;bar.append(el);
+    });
+    detail.textContent=s.items.map(f=>`${f.name} @${f.offset} (${f.bytes} B${f.head?', head':''})`).join(' · ')+(s.used<32?` · ${32-s.used} B unused`:'');
+    row.append(label,bar,detail);$('slots').append(row);
+  });
+  $('gas').textContent=`All listed slots: ${nf(n*coldRead)} gas to cold-read, or ${nf(n*coldSet)} gas for fresh cold writes under the assumptions below.`;
+}
+function analyze(){
+  fields=baseline=proposal=null;$('diff').hidden=$('results').hidden=true;$('status').className='';
+  try{fields=parse($('source').value);baseline=layout(fields);render();$('results').hidden=false;$('status').textContent='';}
+  catch(e){fields=null;$('status').className='error';$('status').textContent=e.message;}
+  refresh();
+}
+$('source').oninput=()=>{fields=baseline=proposal=null;$('diff').hidden=$('results').hidden=true;$('status').className='';$('status').textContent='Edited. Analyze to refresh.';refresh();};
+$('analyze').onclick=analyze;
+$('sample').onclick=()=>{$('source').value='struct Vault {\n  uint128 assets;\n  address owner;\n  uint128 shares;\n  uint96 fee;\n  mapping(address => uint256) balances;\n  bool paused;\n}';analyze();};
+function optimize(list){
+  const a=[...list].sort((x,y)=>y.bytes-x.bytes), bins=[], used=[];
+  for(const f of a){let j=used.findIndex(x=>x+f.bytes<=32);if(j<0){j=used.length;used.push(0);bins.push([]);}used[j]+=f.bytes;bins[j].push(f);}
+  let best=bins.flat(), count=layout(best).length, optimal=true, budget=70000;
+  const lower=Math.ceil(a.reduce((n,f)=>n+f.bytes,0)/32);
+  for(let k=lower;k<count;k++){
+    const cap=Array(k).fill(32), groups=cap.map(()=>[]);
+    function fit(i){
+      if(--budget<0)return false;
+      if(i===a.length)return true;
+      const f=a[i], tried=new Set();
+      for(let j=0;j<k;j++){
+        const r=cap[j];if(r<f.bytes||tried.has(r))continue;tried.add(r);
+        cap[j]-=f.bytes;groups[j].push(f);if(fit(i+1))return true;
+        groups[j].pop();cap[j]=r;if(budget<0||r===32)break;
+      }
+      return false;
+    }
+    if(fit(0)){best=groups.flat();break;}
+    if(budget<0){optimal=false;break;}
+  }
+  return {list:layout(best).length<layout(list).length?best:list,optimal};
+}
+function location(slots){const map=new Map();slots.forEach((s,i)=>s.items.forEach(f=>map.set(f.name,`${i}:${f.offset}`)));return map;}
+$('reorder').onclick=()=>{
+  if(!unlocked()||!fields)return;
+  const p=optimize(fields), next=layout(p.list), saved=baseline.length-next.length, old=location(baseline), now=location(next);
+  const moved=p.list.filter(f=>old.get(f.name)!==now.get(f.name));
+  proposal=`${baseline.length} → ${next.length} slots · ${p.optimal?'optimal slot count':'best found; search limit reached'}\n`+
+    `${nf(saved*coldRead)} less gas for cold reads / ${nf(saved*coldSet)} less for fresh cold writes (all listed slots)\n`+
+    (moved.length?'\nLocation diff (slot:byte)\n'+moved.map(f=>`${f.name}: ${old.get(f.name)} → ${now.get(f.name)}`).join('\n')+'\n\nProposed declarations\n'+p.list.map(f=>f.text+';').join('\n'):'\nNo change proposed.');
+  show($('diff'),proposal);
+};
+$('export').onclick=()=>{
+  if(!unlocked()||!fields)return;
+  const rows=baseline.flatMap((s,i)=>s.items.map(f=>`| ${f.name} | ${i} | ${f.offset} | ${f.bytes}${f.head?' (head)':''} |`));
+  const md=['# Solidity storage audit','',`Baseline: ${baseline.length} slots (dynamic heads only).`,'',
+    '| Field | Slot | Byte offset | Width |','| --- | ---: | ---: | ---: |',...rows,'','## Checklist','',
+    '- [ ] Compare slot and offset with solc `storageLayout` for the exact compiler and full contract.',
+    '- [ ] For upgrades, compare with the deployed layout, including inherited fields and type changes.',
+    '- [ ] Verify each ERC-7201 namespace ID is unique and its root matches the implementation.',
+    '- [ ] Benchmark representative transactions; packed writes may require a read-modify-write.',
+    ...(proposal?['','## Packing comparison','','```text',proposal,'```']:[])].join('\n');
+  const url=URL.createObjectURL(new Blob([md],{type:'text/markdown;charset=utf-8'})), a=document.createElement('a');
+  a.href=url;a.download='solidity-storage-audit.md';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+const mask=(1n<<64n)-1n, rot=(v,n)=>((v<<n)|(v>>(64n-n)))&mask;
+const R=[0,1,62,28,27,36,44,6,55,20,3,10,43,25,39,41,45,15,21,8,18,2,61,56,14].map(BigInt);
+const RC='1 8082 800000000000808a 8000000080008000 808b 80000001 8000000080008081 8000000000008009 8a 88 80008009 8000000a 8000808b 800000000000008b 8000000000008089 8000000000008003 8000000000008002 8000000000000080 800a 800000008000000a 8000000080008081 8000000000008080 80000001 8000000080008008'.split(' ').map(x=>BigInt('0x'+x));
+function keccak(bytes){
+  const data=new Uint8Array(136*Math.ceil((bytes.length+1)/136)), a=Array(25).fill(0n), b=[], c=[];
+  data.set(bytes);data[bytes.length]=1;data[data.length-1]|=128;
+  for(let k=0;k<data.length;k+=136){
+    for(let i=0;i<136;i++)a[i>>3]^=BigInt(data[k+i])<<BigInt(8*(i%8));
+    for(const rc of RC){
+      for(let x=0;x<5;x++)c[x]=a[x]^a[x+5]^a[x+10]^a[x+15]^a[x+20];
+      for(let i=0;i<25;i++){const x=i%5,y=i/5|0;a[i]^=c[(x+4)%5]^rot(c[(x+1)%5],1n);b[y+5*((2*x+3*y)%5)]=rot(a[i],R[i]);}
+      for(let i=0;i<25;i++){const x=i%5,j=i-x;a[i]=b[i]^((~b[j+(x+1)%5])&b[j+(x+2)%5]);}
+      a[0]^=rc;
+    }
+  }
+  return Uint8Array.from({length:32},(_,i)=>Number((a[i>>3]>>BigInt(8*(i%8)))&255n));
+}
+const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+$('namespace').oninput=()=>{$('root').hidden=true;};
+$('calculate').onclick=()=>{
+  if(!unlocked())return;
+  const id=$('namespace').value;
+  if(!id||/\s/u.test(id)||id.length>512){show($('root'),'Enter a namespace ID without whitespace (max 512 characters).');return;}
+  const x=BigInt('0x'+hex(keccak(new TextEncoder().encode(id))));
+  const encoded=Uint8Array.from(BigInt.asUintN(256,x-1n).toString(16).padStart(64,'0').match(/../g),s=>parseInt(s,16));
+  const root=keccak(encoded);root[31]=0;show($('root'),'0x'+hex(root));
+};
+refresh();
+</script>
+
+<!-- AutoVenture Base USDC Pro Unlock Widget -->
+<style>
+.av-pay-bar{margin:20px 0;padding:16px 18px;border:1px solid #2b4c46;border-radius:12px;background:linear-gradient(135deg,#102124,#141d24);color:#e8f3f1;font-family:Inter,system-ui,sans-serif}
+.av-pay-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.av-pay-badge{display:inline-block;padding:3px 9px;border-radius:999px;background:#1f4f42;color:#7ef0c4;font-size:12px;font-weight:700}
+.av-pay-addr{font-family:Consolas,monospace;font-size:12px;background:#0b1318;border:1px solid #2c4049;padding:6px 9px;border-radius:7px;word-break:break-all;color:#9fd4ff}
+.av-pay-btn{cursor:pointer;border:1px solid #5be3b3;background:#5be3b3;color:#0b221b;font-weight:700;padding:7px 13px;border-radius:7px;font-size:13px}
+.av-pay-btn.ghost{background:#1b2c34;color:#d9edf5;border-color:#3a525e}
+.av-pay-input{flex:1;min-width:240px;padding:7px 10px;border-radius:7px;border:1px solid #3c5460;background:#0b1318;color:#e8f3f1;font-family:Consolas,monospace;font-size:12px}
+.av-pay-msg{margin-top:8px;font-size:12px;color:#8ee8c5}
+.av-pay-msg.err{color:#f7c96e}
+</style>
+<section class="av-pay-bar" id="av-paywall">
+  <div class="av-pay-row">
+    <div>
+      <span class="av-pay-badge" id="av-pro-badge">PRO UNLOCK · $4.99 USDC (Base)</span>
+      <div style="margin-top:6px;font-size:13px;color:#b7cbd4">Send <strong>$4.99 USDC</strong> on <strong>Base</strong> to unlock lifetime Pro features (batch mode &amp; exports) directly on-chain — zero login, instant verification.</div>
+    </div>
+    <button type="button" class="av-pay-btn ghost" id="av-copy-addr">Copy Base Address</button>
+  </div>
+  <div style="margin-top:10px" class="av-pay-addr" id="av-wallet-text">0xc6e7c82d7c37322b9dcdd419070b9f6a38ba383e</div>
+  <div class="av-pay-row" style="margin-top:10px">
+    <input class="av-pay-input" id="av-tx-input" placeholder="Paste Base USDC transaction hash (0x...)" autocomplete="off">
+    <button type="button" class="av-pay-btn" id="av-verify-tx">Verify On-Chain &amp; Unlock Pro</button>
+  </div>
+  <div class="av-pay-msg" id="av-pay-msg"></div>
+</section>
+<script>
+(function(){
+  const cfg = {"wallet": "0xc6e7c82d7c37322b9dcdd419070b9f6a38ba383e", "priceUsd": 4.99, "toolSlug": "solidity-storage-gas", "toolTitle": "Solidity Storage Slot Packing & Gas Visualizer", "rpcUrl": "https://base-rpc.publicnode.com", "usdcContract": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", "transferTopic": "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"};
+  const storageKey = "av_pro_" + cfg.toolSlug;
+  function setMsg(text, isErr) {
+    const el = document.getElementById("av-pay-msg");
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle("err", !!isErr);
+  }
+  function applyPro(txHash) {
+    window.AUTOVENTURE_PRO = true;
+    const badge = document.getElementById("av-pro-badge");
+    if (badge) badge.textContent = "PRO UNLOCKED ✓";
+    setMsg("Pro features unlocked" + (txHash ? " (verified tx " + txHash.slice(0, 12) + "...)" : "") + ".", false);
+    if (typeof window.onProUnlocked === "function") {
+      try { window.onProUnlocked(txHash || ""); } catch (e) {}
+    }
+    document.dispatchEvent(new CustomEvent("autoventure:pro-unlocked", {detail: {txHash: txHash || ""}}));
+  }
+  if (localStorage.getItem(storageKey)) {
+    applyPro(localStorage.getItem(storageKey));
+  }
+  const copyBtn = document.getElementById("av-copy-addr");
+  if (copyBtn) copyBtn.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(cfg.wallet); setMsg("Base USDC address copied.", false); }
+    catch { setMsg("Select and copy the address above.", true); }
+  });
+  const verifyBtn = document.getElementById("av-verify-tx");
+  if (verifyBtn) verifyBtn.addEventListener("click", async () => {
+    const tx = (document.getElementById("av-tx-input")?.value || "").trim();
+    if (!/^0x[0-9a-fA-F]{64}$/.test(tx)) { setMsg("Enter a valid 66-character 0x transaction hash.", true); return; }
+    if (!/^0x[0-9a-fA-F]{40}$/.test(cfg.wallet)) { setMsg("Wallet address is not configured.", true); return; }
+    setMsg("Verifying transaction on Base mainnet...", false);
+    try {
+      const res = await fetch(cfg.rpcUrl, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({jsonrpc: "2.0", id: 1, method: "eth_getTransactionReceipt", params: [tx]})
+      });
+      const data = await res.json();
+      const receipt = data && data.result;
+      if (!receipt) { setMsg("Transaction not confirmed yet on Base. Wait 5 seconds and retry.", true); return; }
+      if (receipt.status !== "0x1") { setMsg("Transaction failed on-chain.", true); return; }
+      const expectedTo = "0x" + cfg.wallet.slice(2).padStart(64, "0");
+      const minUnits = BigInt(Math.round(cfg.priceUsd * 1000000));
+      let paid = 0n;
+      for (const log of (receipt.logs || [])) {
+        if ((log.address || "").toLowerCase() !== cfg.usdcContract) continue;
+        if (!log.topics || log.topics.length < 3) continue;
+        if ((log.topics[0] || "").toLowerCase() !== cfg.transferTopic) continue;
+        if ((log.topics[2] || "").toLowerCase() !== expectedTo) continue;
+        paid += BigInt(log.data || "0x0");
+      }
+      if (paid < minUnits) {
+        setMsg("No qualifying Base USDC transfer (>= $" + cfg.priceUsd.toFixed(2) + ") to this wallet found in tx.", true);
+        return;
+      }
+      localStorage.setItem(storageKey, tx);
+      applyPro(tx);
+    } catch (err) {
+      setMsg("RPC verification failed: " + (err && err.message ? err.message : String(err)), true);
+    }
+  });
+})();
+</script>
+
+</main>
+</body>
+</html>

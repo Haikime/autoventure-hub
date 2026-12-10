@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://haikime.github.io/autoventure-hub/sitemap.xml
