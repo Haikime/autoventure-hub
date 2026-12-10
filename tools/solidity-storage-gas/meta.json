@@ -2,7 +2,7 @@
   "slug": "solidity-storage-gas",
   "title": "Solidity Storage Slot Packing & Gas Visualizer",
   "description": "Paste Solidity struct or contract state variables to visualize 32-byte EVM storage slots, detect wasted padding bytes, and estimate gas savings.",
-  "price_usd": 4.99,
+  "price_usd": 1.39,
   "pro_features": "Auto-reorder optimal variable packing diff, ERC-7201 namespaced storage slot calculator, and Markdown audit checklist export.",
   "created_at": "2026-12-10T08:43:36.352950+00:00"
 }
