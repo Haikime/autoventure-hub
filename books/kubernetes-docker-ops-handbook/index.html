@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Production Kubernetes &amp; Docker Troubleshooting Playbook + Anki Deck · AutoVenture Handbooks</title>
+<meta name="description" content="Fast runbooks for OOMKilled, CrashLoopBackOff, DNS/Ingress failures, RBAC hardening, and CKA exam flashcards.">
+<style>
+:root{color-scheme:dark;--bg:#0b1015;--card:#131b22;--line:#243440;--text:#eaf2f6;--muted:#96aab6;--mint:#6ee8bb;--blue:#86c8ff;font-family:Inter,system-ui,sans-serif}
+body{margin:0;background:var(--bg);color:var(--text);line-height:1.7}
+main{width:min(880px,100% - 36px);margin:0 auto;padding:38px 0 68px}
+a{color:var(--blue)}section.chapter,details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:14px 0}
+section.locked{filter:blur(4px);opacity:.45;user-select:none}summary{cursor:pointer;font-weight:700}
+</style></head><body><main>
+<a href="../../">← Back to AutoVenture Hub</a>
+<h1>Production Kubernetes &amp; Docker Troubleshooting Playbook + Anki Deck</h1>
+<p style="color:var(--muted)">Fast runbooks for OOMKilled, CrashLoopBackOff, DNS/Ingress failures, RBAC hardening, and CKA exam flashcards. (5 chapters + 20 Anki cards included in `.apkg` + Markdown bundle.)</p>
+<section class="chapter"><h2>1. 1. Triage Kubernetes and Docker Incidents</h2><p>Preserve evidence before restarting workloads. Establish the scope and timeline, then correlate symptoms with changes to deployments, nodes, or dependencies. For every mitigation, verify both workload health and user-facing recovery.</p><ul><li>Confirm the Kubernetes context with `kubectl config current-context`. Identify the namespace, affected workload, first failure time, and recent changes before modifying anything.</li><li>Run `kubectl get pods -n &lt;ns&gt; -o wide` to see whether failures cluster by revision or node. Use `kubectl describe pod &lt;pod&gt; -n &lt;ns&gt;` to inspect container states, conditions, and events.</li><li>Collect `kubectl logs &lt;pod&gt; -n &lt;ns&gt; -c &lt;container&gt; --timestamps` and, if the container restarted within the same Pod and its previous logs are still available, add `--previous` to collect them. For a Pending Pod, start with scheduling events and container waiting reasons.</li><li>For standalone Docker, use `docker ps -a`, `docker inspect &lt;container&gt; --format &#x27;{{json .State}}&#x27;`, and `docker logs --timestamps --tail 200 &lt;container&gt;`. Confirm the application logs to stdout or stderr and that the logging configuration supports local retrieval.</li><li>If failures are concentrated on one node, inspect its Ready, MemoryPressure, DiskPressure, and PIDPressure conditions with `kubectl describe node &lt;node&gt;`. Verify recovery with readiness, restart trends, and request error rates or synthetic checks.</li></ul></section><section class="chapter"><h2>2. 2. Diagnose OOMKilled and Memory Pressure</h2><p>`OOMKilled` indicates an out-of-memory kill, but does not by itself tell you whether the container exceeded its memory limit or the node ran out of memory. Distinguish both from kubelet eviction before changing resource settings.</p><ul><li>Check each affected container&#x27;s current and last termination state with `kubectl describe pod &lt;pod&gt; -n &lt;ns&gt;`. For Docker, inspect `.State.OOMKilled` and `.State.ExitCode`. Exit code 137 is consistent with SIGKILL but is not proof of an OOM kill.</li><li>Compare memory limits and requests with historical usage, then correlate the failure with node conditions, eviction events, and kernel OOM records if available. A Pod marked Failed with reason `Evicted` was evicted; inspect its message for the pressure signal.</li><li>Use `kubectl top pod &lt;pod&gt; -n &lt;ns&gt; --containers` for recent container metrics if the Metrics API is available. Check historical monitoring for peaks before the restart: a current sample can miss them.</li><li>Investigate load changes, unbounded caches, leaks, runtime heap settings, and memory-backed `emptyDir` volumes. Leave headroom for native memory and other allocations outside the managed heap.</li><li>Fix the workload or adjust requests and limits based on measured demand and node capacity. Roll out gradually and confirm that restart counts stop increasing without creating new node pressure.</li></ul></section><section class="chapter locked"><h2>3. 3. Resolve CrashLoopBackOff and Failed Rollouts</h2><p>`CrashLoopBackOff` means Kubernetes is delaying another restart after repeated container exits or kills. Find the termination cause before changing probes or rolling back.</p><ul><li>Inspect the affected container&#x27;s last termination reason, exit code, and timestamps. Read previous logs and check Pod events for failed probes, invalid configuration, mount errors, or dependency failures.</li><li>Check init container status, image and startup commands, arguments, required environment variable names, and ConfigMap and Secret references. Do not dump Secret values into incident logs or tickets.</li><li>Compare probe failures with the restart timeline. Readiness failures remove the Pod from normal Service traffic without restarting its containers. Startup and liveness failures can trigger restarts after their configured failure thresholds.</li><li>For a slow-starting application, set a startup probe budget based on observed startup time. Keep liveness focused on failures a restart can fix; avoid restarting otherwise healthy containers just because a shared dependency is temporarily unavailable.</li><li>For a Deployment regression, inspect `kubectl rollout history deployment/&lt;name&gt; -n &lt;ns&gt;`. If rollback is approved and the prior revision is compatible with current configuration and data, run `kubectl rollout undo deployment/&lt;name&gt; -n &lt;ns&gt;`. Check rollout status and application traffic; rollback does not revert database migrations or separately edited ConfigMaps and Secrets.</li></ul></section><section class="chapter locked"><h2>4. 4. Trace DNS, Service, and Ingress Failures</h2><p>Test one boundary at a time from the affected client: DNS resolution, Service routing, backend health, then Ingress host, path, and TLS handling. Use the client&#x27;s network context because namespace, labels, and policy can change the result.</p><ul><li>From the affected Pod or an approved diagnostic Pod subject to the same relevant policies, resolve `&lt;service&gt;.&lt;namespace&gt;.svc.&lt;cluster-domain&gt;` and inspect `/etc/resolv.conf`. If multiple Service names fail, inspect the cluster DNS Pods, Service, EndpointSlices, and logs; account for node-local DNS if enabled.</li><li>Inspect `kubectl get svc &lt;service&gt; -n &lt;ns&gt; -o yaml` and `kubectl get endpointslice -n &lt;ns&gt; -l kubernetes.io/service-name=&lt;service&gt; -o yaml`. For a selector-based Service, verify that selectors match Pod labels, endpoints are ready, and `targetPort` points to the application listener.</li><li>From the same client context, test a backend Pod IP and application port, then the Service ClusterIP and Service port if the Service has a ClusterIP. If permitted direct backend traffic works but the Service fails, investigate Service port mapping and the cluster&#x27;s Service data plane.</li><li>For NetworkPolicy, check source egress and destination ingress when either side is isolated. Verify policy enforcement by the network plugin and allow DNS on UDP and TCP port 53 to the actual resolver where required.</li><li>For external HTTP(S), inspect the Ingress class, controller health and events, host and path rules, backend Service port, and TLS certificate. Test with the intended hostname and TLS SNI: `curl -v --resolve &lt;host&gt;:443:&lt;ingress-ip&gt; https://&lt;host&gt;/&lt;path&gt;`.</li></ul></section><section class="chapter locked"><h2>5. 5. Harden and Verify Kubernetes RBAC</h2><p>Grant only the API permissions a workload or operator needs. RBAC permissions are additive, so validate effective access and remove unnecessary grants at their bindings.</p><ul><li>Identify the exact user, group, or ServiceAccount and the required API group, resource or subresource, verb, and namespace. Assign distinct ServiceAccounts to workloads with different permission needs.</li><li>Prefer a Role and RoleBinding for namespace-local access. Use a RoleBinding to reuse a ClusterRole within one namespace; use a ClusterRoleBinding only when the subject needs the role&#x27;s permissions cluster-wide.</li><li>Avoid wildcards and audit grants involving Secrets, Pod creation, `pods/exec`, and the `bind`, `escalate`, and `impersonate` verbs. Pod creation can provide indirect access to credentials and ServiceAccounts in the namespace unless other controls prevent it.</li><li>Test expected allows and denies with `kubectl auth can-i`, for example `kubectl auth can-i get secrets -n &lt;ns&gt; --as=system:serviceaccount:&lt;ns&gt;:&lt;sa&gt;`. Impersonation requires its own authorization; include relevant group memberships when testing group-based grants.</li><li>Set `automountServiceAccountToken: false` for workloads that do not need Kubernetes API credentials. Review effective Pod settings, audit logs, and obsolete bindings, and verify that required controller operations still work after changes.</li></ul></section>
+<h2>Sample Flashcards (4 / 20)</h2>
+<details><summary>Q1: How do you read logs from a container&#x27;s previous instance in the same Pod?</summary><p>`kubectl logs &lt;pod&gt; -n &lt;ns&gt; -c &lt;container&gt; --previous`, if the previous instance&#x27;s logs are still available.</p></details><details><summary>Q2: What does CrashLoopBackOff mean?</summary><p>Kubernetes is delaying the next restart after repeated container exits or kills. It describes restart backoff, not the root cause or the Pod phase.</p></details><details><summary>Q3: Does container exit code 137 prove an OOM kill?</summary><p>No. It is conventionally associated with SIGKILL, which has other causes. Check the termination reason and correlate it with runtime or kernel evidence.</p></details><details><summary>Q4: How does a Kubernetes memory request differ from a memory limit?</summary><p>The scheduler uses the request to decide whether the Pod fits on a node. The runtime configures the limit as a memory ceiling; exceeding it can lead to an OOM kill.</p></details>
+
+<!-- AutoVenture Base USDC Pro Unlock Widget -->
+<style>
+.av-pay-bar{margin:20px 0;padding:16px 18px;border:1px solid #2b4c46;border-radius:12px;background:linear-gradient(135deg,#102124,#141d24);color:#e8f3f1;font-family:Inter,system-ui,sans-serif}
+.av-pay-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.av-pay-badge{display:inline-block;padding:3px 9px;border-radius:999px;background:#1f4f42;color:#7ef0c4;font-size:12px;font-weight:700}
+.av-pay-addr{font-family:Consolas,monospace;font-size:12px;background:#0b1318;border:1px solid #2c4049;padding:6px 9px;border-radius:7px;word-break:break-all;color:#9fd4ff}
+.av-pay-btn{display:inline-block;text-decoration:none;cursor:pointer;border:1px solid #5be3b3;background:#5be3b3;color:#0b221b;font-weight:700;padding:7px 13px;border-radius:7px;font-size:13px}
+.av-pay-btn.ghost{background:#1b2c34;color:#d9edf5;border-color:#3a525e}
+.av-pay-input{flex:1;min-width:240px;padding:7px 10px;border-radius:7px;border:1px solid #3c5460;background:#0b1318;color:#e8f3f1;font-family:Consolas,monospace;font-size:12px}
+.av-pay-msg{margin-top:8px;font-size:12px;color:#8ee8c5}
+.av-pay-msg.err{color:#f7c96e}
+</style>
+<section class="av-pay-bar" id="av-paywall">
+  <div class="av-pay-row">
+    <div>
+      <span class="av-pay-badge" id="av-pro-badge">PRO UNLOCK · $1.39 USDC (≈ ¥9.9) · Base</span>
+      <div style="margin-top:6px;font-size:13px;color:#b7cbd4">Send <strong>$1.39 USDC (≈ ¥9.9)</strong> on <strong>Base</strong> to unlock lifetime Pro / full download directly on-chain — zero login, instant verification.</div>
+    </div>
+    <button type="button" class="av-pay-btn ghost" id="av-copy-addr">Copy Base Address</button>
+  </div>
+  <div style="margin-top:10px" class="av-pay-addr" id="av-wallet-text">0xc6e7c82d7c37322b9dcdd419070b9f6a38ba383e</div>
+  <div class="av-pay-row" style="margin-top:10px">
+    <input class="av-pay-input" id="av-tx-input" placeholder="Paste Base USDC transaction hash (0x...)" autocomplete="off">
+    <button type="button" class="av-pay-btn" id="av-verify-tx">Verify On-Chain &amp; Unlock</button>
+  </div>
+  <div id="av-dl-wrap" style="display:none;margin-top:10px"><a class="av-pay-btn" id="av-dl-link" href="kubernetes-docker-ops-handbook-study-pack.zip" download>Download Unlocked Bundle ↓</a></div>
+  <div class="av-pay-msg" id="av-pay-msg"></div>
+</section>
+<script>
+(function(){
+  const cfg = {"wallet": "0xc6e7c82d7c37322b9dcdd419070b9f6a38ba383e", "priceUsd": 1.39, "toolSlug": "book-kubernetes-docker-ops-handbook", "toolTitle": "Production Kubernetes & Docker Troubleshooting Playbook + Anki Deck", "rpcUrl": "https://base-rpc.publicnode.com", "usdcContract": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", "transferTopic": "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef", "downloadFile": "kubernetes-docker-ops-handbook-study-pack.zip"};
+  const storageKey = "av_pro_" + cfg.toolSlug;
+  function setMsg(text, isErr) {
+    const el = document.getElementById("av-pay-msg");
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle("err", !!isErr);
+  }
+  function applyPro(txHash) {
+    window.AUTOVENTURE_PRO = true;
+    const badge = document.getElementById("av-pro-badge");
+    if (badge) badge.textContent = "PRO UNLOCKED ✓";
+    const dl = document.getElementById("av-dl-wrap");
+    if (dl) dl.style.display = "block";
+    setMsg("Unlocked" + (txHash ? " (verified tx " + txHash.slice(0, 12) + "...)" : "") + ".", false);
+    if (typeof window.onProUnlocked === "function") {
+      try { window.onProUnlocked(txHash || ""); } catch (e) {}
+    }
+    document.dispatchEvent(new CustomEvent("autoventure:pro-unlocked", {detail: {txHash: txHash || ""}}));
+  }
+  if (localStorage.getItem(storageKey)) {
+    applyPro(localStorage.getItem(storageKey));
+  }
+  const copyBtn = document.getElementById("av-copy-addr");
+  if (copyBtn) copyBtn.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(cfg.wallet); setMsg("Base USDC address copied.", false); }
+    catch { setMsg("Select and copy the address above.", true); }
+  });
+  const verifyBtn = document.getElementById("av-verify-tx");
+  if (verifyBtn) verifyBtn.addEventListener("click", async () => {
+    const tx = (document.getElementById("av-tx-input")?.value || "").trim();
+    if (!/^0x[0-9a-fA-F]{64}$/.test(tx)) { setMsg("Enter a valid 66-character 0x transaction hash.", true); return; }
+    if (!/^0x[0-9a-fA-F]{40}$/.test(cfg.wallet)) { setMsg("Wallet address is not configured.", true); return; }
+    setMsg("Verifying transaction on Base mainnet...", false);
+    try {
+      const res = await fetch(cfg.rpcUrl, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({jsonrpc: "2.0", id: 1, method: "eth_getTransactionReceipt", params: [tx]})
+      });
+      const data = await res.json();
+      const receipt = data && data.result;
+      if (!receipt) { setMsg("Transaction not confirmed yet on Base. Wait 5 seconds and retry.", true); return; }
+      if (receipt.status !== "0x1") { setMsg("Transaction failed on-chain.", true); return; }
+      const expectedTo = "0x" + cfg.wallet.slice(2).padStart(64, "0");
+      const minUnits = BigInt(Math.round(cfg.priceUsd * 1000000));
+      let paid = 0n;
+      for (const log of (receipt.logs || [])) {
+        if ((log.address || "").toLowerCase() !== cfg.usdcContract) continue;
+        if (!log.topics || log.topics.length < 3) continue;
+        if ((log.topics[0] || "").toLowerCase() !== cfg.transferTopic) continue;
+        if ((log.topics[2] || "").toLowerCase() !== expectedTo) continue;
+        paid += BigInt(log.data || "0x0");
+      }
+      if (paid < minUnits) {
+        setMsg("No qualifying Base USDC transfer (>= $" + cfg.priceUsd.toFixed(2) + ") to this wallet found in tx.", true);
+        return;
+      }
+      localStorage.setItem(storageKey, tx);
+      applyPro(tx);
+    } catch (err) {
+      setMsg("RPC verification failed: " + (err && err.message ? err.message : String(err)), true);
+    }
+  });
+})();
+</script>
+
+<script>window.onProUnlocked = () => { document.querySelectorAll("section.locked").forEach(el => el.classList.remove("locked")); };</script>
+</main></body></html>
