@@ -1,0 +1,8 @@
+{
+  "slug": "sql-indexing-query-tuning-guide",
+  "title": "PostgreSQL & MySQL Query Tuning Cheat Sheet + Anki Deck",
+  "description": "Practical B-Tree/GIN indexing patterns, EXPLAIN ANALYZE decoding, lock avoidance, and interview flashcards.",
+  "price_usd": 1.39,
+  "cards": 20,
+  "created_at": "2026-12-10T09:27:58.747186+00:00"
+}

@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PostgreSQL &amp; MySQL Query Tuning Cheat Sheet + Anki Deck · AutoVenture Handbooks</title>
+<meta name="description" content="Practical B-Tree/GIN indexing patterns, EXPLAIN ANALYZE decoding, lock avoidance, and interview flashcards.">
+<style>
+:root{color-scheme:dark;--bg:#0b1015;--card:#131b22;--line:#243440;--text:#eaf2f6;--muted:#96aab6;--mint:#6ee8bb;--blue:#86c8ff;font-family:Inter,system-ui,sans-serif}
+body{margin:0;background:var(--bg);color:var(--text);line-height:1.7}
+main{width:min(880px,100% - 36px);margin:0 auto;padding:38px 0 68px}
+a{color:var(--blue)}section.chapter,details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:14px 0}
+section.locked{filter:blur(4px);opacity:.45;user-select:none}summary{cursor:pointer;font-weight:700}
+</style></head><body><main>
+<a href="../../">← Back to AutoVenture Hub</a>
+<h1>PostgreSQL &amp; MySQL Query Tuning Cheat Sheet + Anki Deck</h1>
+<p style="color:var(--muted)">Practical B-Tree/GIN indexing patterns, EXPLAIN ANALYZE decoding, lock avoidance, and interview flashcards. (5 chapters + 20 Anki cards included in `.apkg` + Markdown bundle.)</p>
+<section class="chapter"><h2>1. 1. B-tree indexes: match filters and ordering</h2><p>Design composite B-tree indexes around frequent query shapes. Equality predicates on leading columns can narrow the scan; the first range predicate then typically determines how much of the index must be scanned. Later columns can still help filter rows, but do not assume they narrow the same contiguous range. An index can also avoid a sort when its order matches the query after accounting for equality-constrained columns.</p><ul><li>For WHERE tenant_id = ? AND created_at &gt;= ? ORDER BY created_at DESC, test (tenant_id, created_at). With tenant_id fixed, both engines can scan the matching index range backward.</li><li>For stable pagination, add a unique tie-breaker to ORDER BY, include it in the index, and use the last returned sort keys as the next-page cursor.</li><li>Keep predicates indexable: rewrite DATE(created_at) = ? as a half-open timestamp range in the intended time zone, or use a matching expression index where supported.</li><li>Use PostgreSQL INCLUDE for payload columns that should not be search keys. In MySQL/InnoDB, remember that secondary index records already contain the primary-key columns.</li><li>Confirm which indexes your workload uses before removing apparent duplicates. A shorter index can still be cheaper to scan, and a unique index may enforce a separate constraint.</li></ul></section><section class="chapter"><h2>2. 2. GIN, JSON, arrays, and full-text search</h2><p>PostgreSQL GIN indexes map individual keys, such as array elements or search lexemes, to matching rows. The operator class determines which predicates the index supports. MySQL has no GIN index type: choose a functional or generated-column B-tree for scalar JSON lookups, a multi-valued index for supported JSON-array membership queries, or FULLTEXT for tokenized search.</p><ul><li>For PostgreSQL JSONB, choose default jsonb_ops if you need key-existence operators such as ?. Test jsonb_path_ops for containment-heavy workloads using @&gt;; it does not support key-existence operators.</li><li>Match the indexed expression to the predicate. For WHERE (doc -&gt; &#x27;tags&#x27;) ? &#x27;urgent&#x27;, test a GIN expression index on (doc -&gt; &#x27;tags&#x27;) rather than assuming a GIN index on doc will serve it.</li><li>For PostgreSQL arrays, test GIN with supported operators such as @&gt; for containment or &amp;&amp; for overlap. For full text, index a tsvector and query it with a tsquery using @@.</li><li>For a frequently filtered MySQL JSON scalar, index a typed extraction through a functional key part or an indexed generated column. Verify type, collation, and expression matching.</li><li>Benchmark write throughput and tail latency as well as reads. A PostgreSQL GIN index with fastupdate enabled can defer work to a pending list, whose cleanup may cause latency spikes.</li></ul></section><section class="chapter locked"><h2>3. 3. EXPLAIN ANALYZE: read estimates, loops, and work</h2><p>Start with plain EXPLAIN to inspect the chosen plan without executing the query. Then use EXPLAIN ANALYZE on a representative, safe execution. Compare estimated and actual rows, account for repeated work under nested loops, and look for excess filtering, heap access, or disk spills rather than assuming a scan type is inherently bad.</p><ul><li>In PostgreSQL, use EXPLAIN (ANALYZE, BUFFERS) on a safe representative SELECT. Distinguish shared hits from shared reads; a shared read may be served by the operating-system cache.</li><li>In MySQL, use EXPLAIN ANALYZE for actual iterator timings and row counts on a supported release. Use plain EXPLAIN FORMAT=JSON for estimated access details.</li><li>When loops exceeds one, interpret actual rows as a per-loop average. Multiplying by loops approximates total rows emitted by that node, not the number of rows it examined.</li><li>Find the earliest large estimate error in the data flow. Refresh statistics and check skew or correlated predicates before forcing a join strategy.</li><li>Do not run EXPLAIN ANALYZE on a write or locking read in production merely to inspect its plan: it executes the statement and can perform writes, take locks, or trigger side effects.</li></ul></section><section class="chapter locked"><h2>4. 4. Fix cardinality, joins, sorts, and pagination</h2><p>A poor plan often starts with the wrong estimate of how many rows survive a filter or join. Diagnose the estimate before adding indexes or changing memory settings. Prefer changes that reduce rows read, joined, or sorted, and verify them across selective and unselective inputs.</p><ul><li>Refresh PostgreSQL statistics with ANALYZE and consider extended statistics for correlated columns within one table. In MySQL, use ANALYZE TABLE and evaluate histograms for suitable skewed columns.</li><li>Inspect the inner side of nested loops. An indexed probe can be cheap per call but expensive when an underestimated outer input drives thousands of probes.</li><li>Check whether a sort or hash operation spilled before raising memory limits. In PostgreSQL, work_mem can apply to multiple operations and workers, so budget for concurrent queries.</li><li>Replace deep OFFSET with keyset pagination when sequential navigation is acceptable. Use a deterministic order and define how NULLs or rows whose sort keys change are handled.</li><li>For prepared queries, test representative parameter values. In PostgreSQL, also check whether a generic plan performs poorly compared with a custom plan for skewed inputs.</li></ul></section><section class="chapter locked"><h2>5. 5. Reduce lock contention and deploy indexes safely</h2><p>Keep transactions short, acquire locks in a consistent order, and distinguish row-lock waits from table or metadata lock waits. An index can reduce the scan behind a write, but it does not eliminate locking. Online index builds reduce blocking, not resource use, and can still wait on long-running transactions.</p><ul><li>Batch large updates or deletes by stable indexed key ranges and commit between batches when application semantics permit. Avoid remote calls and user interaction while holding locks.</li><li>In PostgreSQL, use pg_blocking_pids() with pg_stat_activity to identify blockers. In modern MySQL, inspect Performance Schema data_lock_waits for InnoDB data locks and metadata_locks for metadata lock waits.</li><li>In InnoDB, index predicates used by locking reads and writes. For range scans under REPEATABLE READ, account for next-key locks that can block inserts into scanned gaps.</li><li>After a deadlock, retry the whole transaction with bounded backoff if it is safe to retry. Treat lock timeouts separately and verify whether your engine rolled back the statement or the entire transaction.</li><li>Use PostgreSQL CREATE INDEX CONCURRENTLY outside a transaction block and check for an invalid index if it fails. In MySQL, verify the specific operation supports the requested online DDL algorithm and lock mode; even LOCK=NONE can involve metadata-lock waits.</li></ul></section>
+<h2>Sample Flashcards (4 / 20)</h2>
+<details><summary>Q1: Why does the leading column of a composite B-tree matter?</summary><p>A leading equality can establish a contiguous scan range for later keys. Without it, a later-column predicate may require scanning much more of the index, though some versions and plans can use a skip scan.</p></details><details><summary>Q2: Which index can satisfy WHERE tenant_id = ? ORDER BY created_at DESC without sorting?</summary><p>An index on (tenant_id, created_at) can do so: the equality fixes the first key and a backward scan provides descending created_at order. The optimizer may still choose another plan on cost.</p></details><details><summary>Q3: Does a PostgreSQL covering index guarantee zero heap fetches?</summary><p>No. An index-only scan can skip a heap visibility check only when the heap page is marked all-visible in the visibility map. EXPLAIN ANALYZE reports Heap Fetches.</p></details><details><summary>Q4: What happens when an InnoDB secondary index does not cover a query?</summary><p>InnoDB uses the primary-key value stored in the secondary index entry to look up the full row in the clustered index.</p></details>
+
+<!-- AutoVenture Base USDC Pro Unlock Widget -->
+<style>
+.av-pay-bar{margin:20px 0;padding:16px 18px;border:1px solid #2b4c46;border-radius:12px;background:linear-gradient(135deg,#102124,#141d24);color:#e8f3f1;font-family:Inter,system-ui,sans-serif}
+.av-pay-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.av-pay-badge{display:inline-block;padding:3px 9px;border-radius:999px;background:#1f4f42;color:#7ef0c4;font-size:12px;font-weight:700}
+.av-pay-addr{font-family:Consolas,monospace;font-size:12px;background:#0b1318;border:1px solid #2c4049;padding:6px 9px;border-radius:7px;word-break:break-all;color:#9fd4ff}
+.av-pay-btn{display:inline-block;text-decoration:none;cursor:pointer;border:1px solid #5be3b3;background:#5be3b3;color:#0b221b;font-weight:700;padding:7px 13px;border-radius:7px;font-size:13px}
+.av-pay-btn.ghost{background:#1b2c34;color:#d9edf5;border-color:#3a525e}
+.av-pay-input{flex:1;min-width:240px;padding:7px 10px;border-radius:7px;border:1px solid #3c5460;background:#0b1318;color:#e8f3f1;font-family:Consolas,monospace;font-size:12px}
+.av-pay-msg{margin-top:8px;font-size:12px;color:#8ee8c5}
+.av-pay-msg.err{color:#f7c96e}
+</style>
+<section class="av-pay-bar" id="av-paywall">
+  <div class="av-pay-row">
+    <div>
+      <span class="av-pay-badge" id="av-pro-badge">PRO UNLOCK · $1.39 USDC (≈ ¥9.9) · Base</span>
+      <div style="margin-top:6px;font-size:13px;color:#b7cbd4">Send <strong>$1.39 USDC (≈ ¥9.9)</strong> on <strong>Base</strong> to unlock lifetime Pro / full download directly on-chain — zero login, instant verification.</div>
+    </div>
+    <button type="button" class="av-pay-btn ghost" id="av-copy-addr">Copy Base Address</button>
+  </div>
+  <div style="margin-top:10px" class="av-pay-addr" id="av-wallet-text">0xc6e7c82d7c37322b9dcdd419070b9f6a38ba383e</div>
+  <div class="av-pay-row" style="margin-top:10px">
+    <input class="av-pay-input" id="av-tx-input" placeholder="Paste Base USDC transaction hash (0x...)" autocomplete="off">
+    <button type="button" class="av-pay-btn" id="av-verify-tx">Verify On-Chain &amp; Unlock</button>
+  </div>
+  <div id="av-dl-wrap" style="display:none;margin-top:10px"><a class="av-pay-btn" id="av-dl-link" href="sql-indexing-query-tuning-guide-study-pack.zip" download>Download Unlocked Bundle ↓</a></div>
+  <div class="av-pay-msg" id="av-pay-msg"></div>
+</section>
+<script>
+(function(){
+  const cfg = {"wallet": "0xc6e7c82d7c37322b9dcdd419070b9f6a38ba383e", "priceUsd": 1.39, "toolSlug": "book-sql-indexing-query-tuning-guide", "toolTitle": "PostgreSQL & MySQL Query Tuning Cheat Sheet + Anki Deck", "rpcUrl": "https://base-rpc.publicnode.com", "usdcContract": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", "transferTopic": "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef", "downloadFile": "sql-indexing-query-tuning-guide-study-pack.zip"};
+  const storageKey = "av_pro_" + cfg.toolSlug;
+  function setMsg(text, isErr) {
+    const el = document.getElementById("av-pay-msg");
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle("err", !!isErr);
+  }
+  function applyPro(txHash) {
+    window.AUTOVENTURE_PRO = true;
+    const badge = document.getElementById("av-pro-badge");
+    if (badge) badge.textContent = "PRO UNLOCKED ✓";
+    const dl = document.getElementById("av-dl-wrap");
+    if (dl) dl.style.display = "block";
+    setMsg("Unlocked" + (txHash ? " (verified tx " + txHash.slice(0, 12) + "...)" : "") + ".", false);
+    if (typeof window.onProUnlocked === "function") {
+      try { window.onProUnlocked(txHash || ""); } catch (e) {}
+    }
+    document.dispatchEvent(new CustomEvent("autoventure:pro-unlocked", {detail: {txHash: txHash || ""}}));
+  }
+  if (localStorage.getItem(storageKey)) {
+    applyPro(localStorage.getItem(storageKey));
+  }
+  const copyBtn = document.getElementById("av-copy-addr");
+  if (copyBtn) copyBtn.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(cfg.wallet); setMsg("Base USDC address copied.", false); }
+    catch { setMsg("Select and copy the address above.", true); }
+  });
+  const verifyBtn = document.getElementById("av-verify-tx");
+  if (verifyBtn) verifyBtn.addEventListener("click", async () => {
+    const tx = (document.getElementById("av-tx-input")?.value || "").trim();
+    if (!/^0x[0-9a-fA-F]{64}$/.test(tx)) { setMsg("Enter a valid 66-character 0x transaction hash.", true); return; }
+    if (!/^0x[0-9a-fA-F]{40}$/.test(cfg.wallet)) { setMsg("Wallet address is not configured.", true); return; }
+    setMsg("Verifying transaction on Base mainnet...", false);
+    try {
+      const res = await fetch(cfg.rpcUrl, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({jsonrpc: "2.0", id: 1, method: "eth_getTransactionReceipt", params: [tx]})
+      });
+      const data = await res.json();
+      const receipt = data && data.result;
+      if (!receipt) { setMsg("Transaction not confirmed yet on Base. Wait 5 seconds and retry.", true); return; }
+      if (receipt.status !== "0x1") { setMsg("Transaction failed on-chain.", true); return; }
+      const expectedTo = "0x" + cfg.wallet.slice(2).padStart(64, "0");
+      const minUnits = BigInt(Math.round(cfg.priceUsd * 1000000));
+      let paid = 0n;
+      for (const log of (receipt.logs || [])) {
+        if ((log.address || "").toLowerCase() !== cfg.usdcContract) continue;
+        if (!log.topics || log.topics.length < 3) continue;
+        if ((log.topics[0] || "").toLowerCase() !== cfg.transferTopic) continue;
+        if ((log.topics[2] || "").toLowerCase() !== expectedTo) continue;
+        paid += BigInt(log.data || "0x0");
+      }
+      if (paid < minUnits) {
+        setMsg("No qualifying Base USDC transfer (>= $" + cfg.priceUsd.toFixed(2) + ") to this wallet found in tx.", true);
+        return;
+      }
+      localStorage.setItem(storageKey, tx);
+      applyPro(tx);
+    } catch (err) {
+      setMsg("RPC verification failed: " + (err && err.message ? err.message : String(err)), true);
+    }
+  });
+})();
+</script>
+
+<script>window.onProUnlocked = () => { document.querySelectorAll("section.locked").forEach(el => el.classList.remove("locked")); };</script>
+</main></body></html>
