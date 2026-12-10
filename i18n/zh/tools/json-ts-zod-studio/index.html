@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="在浏览器中将示例 JSON 转换为 TypeScript、Zod、Pydantic v2、Go 或 OpenAPI 3.1。无需上传或依赖项。">
+<title>JSON 转 TypeScript、Zod 与 Pydantic Studio</title>
+<style>
+:root{color-scheme:dark;font:15px/1.5 system-ui,sans-serif;background:#0d1017;color:#e7ebf4;--muted:#a5afc2;--line:#30394c;--accent:#a9e9d4}
+*{box-sizing:border-box}body{margin:0}main{max-width:1320px;margin:auto;padding:clamp(16px,3vw,40px)}
+header{margin-bottom:24px}.eyebrow{color:var(--accent);font-size:.75rem;font-weight:750;letter-spacing:.14em;text-transform:uppercase}
+h1{font-size:clamp(1.65rem,4vw,2.6rem);line-height:1.15;margin:.4rem 0}p{margin:.4rem 0;color:var(--muted)}
+.bar,.actions,.pro{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.bar{justify-content:space-between;margin-bottom:12px}
+button{font:inherit;background:#20283a;color:inherit;border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--accent)}button:disabled{opacity:.48;cursor:not-allowed}
+button[aria-pressed=true],.primary{background:var(--accent);border-color:var(--accent);color:#10231f;font-weight:650}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.panel,.pro{background:#151b27;border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0}
+.panel{display:flex;flex-direction:column;gap:10px}.panel label{font-weight:700}
+textarea{width:100%;min-height:350px;height:48vh;resize:vertical;border:1px solid var(--line);border-radius:8px;background:#0e131e;color:#e7ebf4;padding:12px;font:13px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;tab-size:2}
+#output{color:#c6eadf}.pro{margin-top:12px;gap:10px 18px}.badge{font-weight:750;color:var(--accent)}
+.pro label{display:inline-flex;gap:6px;align-items:center}input{accent-color:var(--accent)}small{color:var(--muted)}
+#status{min-height:1.5em}#status.error{color:#ffb4b4}kbd,code{font-family:ui-monospace,monospace}
+@media(max-width:760px){.grid{grid-template-columns:1fr}textarea{height:34vh;min-height:230px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="eyebrow">本地开发工具</div>
+  <h1>JSON 转 TypeScript、Zod 与 Pydantic Studio</h1>
+  <p>将示例数据转换为类型定义和校验器。您的数据不会离开此页面。</p>
+</header>
+<div class="bar">
+  <div class="actions"><button id="sample">加载示例数据</button><button class="primary" id="generate">生成</button></div>
+  <div class="actions" aria-label="输出格式">
+    <button data-format="ts">TypeScript</button><button data-format="zod">Zod</button>
+    <button data-format="py">Pydantic v2</button><button data-format="go">Go</button>
+    <button data-format="api" disabled>OpenAPI 3.1 · 专业版</button>
+  </div>
+</div>
+<div class="grid">
+  <section class="panel"><label for="input">JSON 输入</label><textarea id="input" spellcheck="false" wrap="off" placeholder="粘贴 JSON 对象、数组或值"></textarea><small id="hint">粘贴一份 JSON 文档。数组中的项目会一起推断。</small></section>
+  <section class="panel"><label for="output" id="outputLabel">TypeScript 输出</label><textarea id="output" spellcheck="false" wrap="off" readonly></textarea>
+  <div class="actions"><button id="copy" disabled>复制</button><button id="save" disabled>下载</button></div></section>
+</div>
+<div class="pro">
+  <span class="badge">专业版</span><button id="batch" aria-pressed="false" disabled>批量模式</button>
+  <label title="关闭后，混合类型中将排除 null。仅包含 null 的值仍为 null。"><input id="nullable" type="checkbox" checked disabled> 推断可空字段</label>
+  <label title="关闭后，即使部分样本中缺少某字段，也会将所有已观察到的字段设为必填。"><input id="optional" type="checkbox" checked disabled> 推断可选字段</label>
+  <small id="proState">已锁定</small>
+</div>
+<p id="status" role="status" aria-live="polite"></p>
+<small>推断依据是观察到的值，而非业务规则。Go 遇到混合类型时会退回 <code>any</code>，且不会强制要求必填字段。</small>
+
+<!-- AutoVenture Base USDC Pro Unlock Widget -->
+<style>
+.av-pay-bar{margin:20px 0;padding:16px 18px;border:1px solid #2b4c46;border-radius:12px;background:linear-gradient(135deg,#102124,#141d24);color:#e8f3f1;font-family:Inter,system-ui,sans-serif}
+.av-pay-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.av-pay-badge{display:inline-block;padding:3px 9px;border-radius:999px;background:#1f4f42;color:#7ef0c4;font-size:12px;font-weight:700}
+.av-pay-addr{font-family:Consolas,monospace;font-size:12px;background:#0b1318;border:1px solid #2c4049;padding:6px 9px;border-radius:7px;word-break:break-all;color:#9fd4ff}
+.av-pay-btn{cursor:pointer;border:1px solid #5be3b3;background:#5be3b3;color:#0b221b;font-weight:700;padding:7px 13px;border-radius:7px;font-size:13px}
+.av-pay-btn.ghost{background:#1b2c34;color:#d9edf5;border-color:#3a525e}
+.av-pay-input{flex:1;min-width:240px;padding:7px 10px;border-radius:7px;border:1px solid #3c5460;background:#0b1318;color:#e8f3f1;font-family:Consolas,monospace;font-size:12px}
+.av-pay-msg{margin-top:8px;font-size:12px;color:#8ee8c5}
+.av-pay-msg.err{color:#f7c96e}
+</style>
+<section class="av-pay-bar" id="av-paywall">
+  <div class="av-pay-row">
+    <div>
+      <span class="av-pay-badge" id="av-pro-badge">解锁专业版 · $2.99 USDC（Base）</span>
+      <div style="margin-top:6px;font-size:13px;color:#b7cbd4">在 <strong>Base</strong> 上发送 <strong>$2.99 USDC</strong>，即可直接在链上解锁永久专业版功能（批量模式和导出）——无需登录，即时验证。</div>
+    </div>
+    <button type="button" class="av-pay-btn ghost" id="av-copy-addr">复制 Base 地址</button>
+  </div>
+  <div style="margin-top:10px" class="av-pay-addr" id="av-wallet-text">0xc6e7c82d7c37322b9dcdd419070b9f6a38ba383e</div>
+  <div class="av-pay-row" style="margin-top:10px">
+    <input class="av-pay-input" id="av-tx-input" placeholder="粘贴 Base USDC 交易哈希（0x...）" autocomplete="off">
+    <button type="button" class="av-pay-btn" id="av-verify-tx">链上验证并解锁专业版</button>
+  </div>
+  <div class="av-pay-msg" id="av-pay-msg"></div>
+</section>
+<script>
+(function(){
+  const cfg = {"wallet": "0xc6e7c82d7c37322b9dcdd419070b9f6a38ba383e", "priceUsd": 2.99, "toolSlug": "json-ts-zod-studio", "toolTitle": "JSON to TypeScript, Zod & Pydantic Studio", "rpcUrl": "https://base-rpc.publicnode.com", "usdcContract": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", "transferTopic": "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"};
+  const storageKey = "av_pro_" + cfg.toolSlug;
+  function setMsg(text, isErr) {
+    const el = document.getElementById("av-pay-msg");
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle("err", !!isErr);
+  }
+  function applyPro(txHash) {
+    window.AUTOVENTURE_PRO = true;
+    const badge = document.getElementById("av-pro-badge");
+    if (badge) badge.textContent = "PRO UNLOCKED ✓";
+    setMsg("Pro features unlocked" + (txHash ? " (verified tx " + txHash.slice(0, 12) + "...)" : "") + ".", false);
+    if (typeof window.onProUnlocked === "function") {
+      try { window.onProUnlocked(txHash || ""); } catch (e) {}
+    }
+    document.dispatchEvent(new CustomEvent("autoventure:pro-unlocked", {detail: {txHash: txHash || ""}}));
+  }
+  if (localStorage.getItem(storageKey)) {
+    applyPro(localStorage.getItem(storageKey));
+  }
+  const copyBtn = document.getElementById("av-copy-addr");
+  if (copyBtn) copyBtn.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(cfg.wallet); setMsg("Base USDC address copied.", false); }
+    catch { setMsg("Select and copy the address above.", true); }
+  });
+  const verifyBtn = document.getElementById("av-verify-tx");
+  if (verifyBtn) verifyBtn.addEventListener("click", async () => {
+    const tx = (document.getElementById("av-tx-input")?.value || "").trim();
+    if (!/^0x[0-9a-fA-F]{64}$/.test(tx)) { setMsg("Enter a valid 66-character 0x transaction hash.", true); return; }
+    if (!/^0x[0-9a-fA-F]{40}$/.test(cfg.wallet)) { setMsg("Wallet address is not configured.", true); return; }
+    setMsg("Verifying transaction on Base mainnet...", false);
+    try {
+      const res = await fetch(cfg.rpcUrl, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({jsonrpc: "2.0", id: 1, method: "eth_getTransactionReceipt", params: [tx]})
+      });
+      const data = await res.json();
+      const receipt = data && data.result;
+      if (!receipt) { setMsg("Transaction not confirmed yet on Base. Wait 5 seconds and retry.", true); return; }
+      if (receipt.status !== "0x1") { setMsg("Transaction failed on-chain.", true); return; }
+      const expectedTo = "0x" + cfg.wallet.slice(2).padStart(64, "0");
+      const minUnits = BigInt(Math.round(cfg.priceUsd * 1000000));
+      let paid = 0n;
+      for (const log of (receipt.logs || [])) {
+        if ((log.address || "").toLowerCase() !== cfg.usdcContract) continue;
+        if (!log.topics || log.topics.length < 3) continue;
+        if ((log.topics[0] || "").toLowerCase() !== cfg.transferTopic) continue;
+        if ((log.topics[2] || "").toLowerCase() !== expectedTo) continue;
+        paid += BigInt(log.data || "0x0");
+      }
+      if (paid < minUnits) {
+        setMsg("No qualifying Base USDC transfer (>= $" + cfg.priceUsd.toFixed(2) + ") to this wallet found in tx.", true);
+        return;
+      }
+      localStorage.setItem(storageKey, tx);
+      applyPro(tx);
+    } catch (err) {
+      setMsg("RPC verification failed: " + (err && err.message ? err.message : String(err)), true);
+    }
+  });
+})();
+</script>
+
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id), q = JSON.stringify;
+const input = $('input'), output = $('output'), status = $('status');
+const formats = {ts:['TypeScript','ts'],zod:['Zod','ts'],py:['Pydantic v2','py'],go:['Go','go'],api:['OpenAPI 3.1','json']};
+const buttons = [...document.querySelectorAll('[data-format]')];
+let format = 'ts', batch = false;
+const pro = () => Boolean(window.AUTOVENTURE_PRO);
+const say = (text, error = false) => { status.textContent = text; status.classList.toggle('error',error); };
+const word = s => s.replace(/[^A-Za-z0-9]+/g,' ').trim().split(/ +/).map(w => w.charAt(0).toUpperCase()+w.slice(1)).join('');
+function unique(base, used) {
+  let name = base, i = 2;
+  while (used.has(name)) name = base + '_' + i++;
+  used.add(name); return name;
+}
+function infer(samples) {
+  const defs = [], names = new Set(), nullable = !pro() || $('nullable').checked, optional = !pro() || $('optional').checked;
+  function visit(values, label) {
+    const groups = new Map();
+    for (const v of values) {
+      const k = v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v;
+      if (!groups.has(k)) groups.set(k,[]);
+      groups.get(k).push(v);
+    }
+    if (!nullable && groups.size > 1) groups.delete('null');
+    const nodes = [...groups].map(([k,vs]) => {
+      if (k === 'array') return {k,item:visit(vs.flat(),label+'Item')};
+      if (k === 'number') return {k:vs.every(Number.isSafeInteger) ? 'integer' : k};
+      if (k !== 'object') return {k};
+      const name = unique('Model'+(word(label)||'Field'),names), keys = new Map();
+      for (const v of vs) for (const [key,val] of Object.entries(v)) {
+        if (!keys.has(key)) keys.set(key,[]);
+        keys.get(key).push(val);
+      }
+      const fields = [...keys].map(([key,list]) => ({key,opt:optional && list.length < vs.length,t:visit(list,key)}));
+      const obj = {k,name,fields}; defs.push(obj); return obj;
+    });
+    return nodes.length > 1 ? {k:'union',nodes} : nodes[0] || {k:'unknown'};
+  }
+  return {root:visit(samples,'Root'),defs};
+}
+function emit({root,defs}, f) {
+  const primitives = {
+    ts:{integer:'number',number:'number',string:'string',boolean:'boolean',null:'null',unknown:'unknown'},
+    zod:{integer:'z.number().int()',number:'z.number()',string:'z.string()',boolean:'z.boolean()',null:'z.null()',unknown:'z.unknown()'},
+    py:{integer:'int',number:'float',string:'str',boolean:'bool',null:'None',unknown:'Any'},
+    go:{integer:'int64',number:'float64',string:'string',boolean:'bool',null:'any',unknown:'any'}
+  };
+  const taggable = key => /^[\p{L}\p{N}!#$%&()*+\-./:;<=>?@\[\]^_{|}~ ]+$/u.test(key);
+  const mapOnly = obj => obj.fields.some(x => !taggable(x.key));
+  const pointer = s => s === 'any' || s.startsWith('*') ? s : '*'+s;
+  function type(t) {
+    if (t.k === 'object') return f === 'api' ? {$ref:'#/components/schemas/'+t.name} : t.name;
+    if (t.k === 'array') {
+      const item = type(t.item);
+      return f === 'ts' ? `Array<${item}>` : f === 'zod' ? `z.array(${item})` :
+        f === 'py' ? `list[${item}]` : f === 'go' ? '[]'+item : {type:'array',items:item};
+    }
+    if (t.k === 'union') {
+      if (f === 'go') {
+        const nonnull = t.nodes.filter(n => n.k !== 'null');
+        return nonnull.length === 1 ? pointer(type(nonnull[0])) : 'any';
+      }
+      const parts = t.nodes.map(type);
+      return f === 'api' ? {anyOf:parts} : f === 'zod' ? `z.union([${parts.join(', ')}])` : parts.join(' | ');
+    }
+    return f === 'api' ? (t.k === 'unknown' ? {} : {type:t.k}) : primitives[f][t.k];
+  }
+  if (f === 'api') {
+    const schemas = Object.fromEntries(defs.map(o => [o.name,{
+      type:'object',properties:Object.fromEntries(o.fields.map(x => [x.key,type(x.t)])),
+      required:o.fields.filter(x => !x.opt).map(x => x.key),additionalProperties:false
+    }]));
+    schemas.Root = type(root);
+    return q({openapi:'3.1.0',info:{title:'Inferred JSON schema',version:'1.0.0'},paths:{},components:{schemas}},null,2);
+  }
+  const blocks = defs.map(o => {
+    const used = new Set();
+    if (f === 'go' && mapOnly(o)) return `type ${o.name} map[string]any // Some JSON keys cannot be expressed as Go struct tags.`;
+    const fields = o.fields.map(x => {
+      const t = type(x.t), key = q(x.key);
+      if (f === 'ts') return `  ${key}${x.opt?'?':''}: ${t};`;
+      if (f === 'zod') return `  [${key}]: ${t}${x.opt?'.optional()':''},`;
+      if (f === 'py') {
+        const name = unique('f_'+(x.key.replace(/[^A-Za-z0-9_]/g,'_')||'field'),used);
+        return `    ${name}: ${t} = Field(${x.opt?'default=None, ':''}alias=${key})`;
+      }
+      const name = unique('F'+(word(x.key)||'Field'),used);
+      return `\t${name} ${x.opt?pointer(t):t} ${q('json:'+q(x.key+(x.opt?',omitempty':'')))}`;
+    }).join('\n');
+    if (f === 'ts') return `export interface ${o.name} {${fields?'\n'+fields+'\n':''}}`;
+    if (f === 'zod') return `export const ${o.name} = z.object({${fields?'\n'+fields+'\n':''}}).strict();`;
+    if (f === 'py') return `class ${o.name}(BaseModel):\n    model_config = ConfigDict(extra="forbid", strict=True)${fields?'\n'+fields:''}`;
+    return `type ${o.name} struct {${fields?'\n'+fields+'\n':''}}`;
+  });
+  const start = {ts:'',zod:'import { z } from "zod";',py:'from typing import Any\nfrom pydantic import BaseModel, ConfigDict, Field, RootModel',go:'package models'};
+  const t = type(root);
+  const end = {ts:`export type Root = ${t};`,zod:`export const Root = ${t};`,
+    py:root.k === 'object' ? `Root = ${t}` : `class Root(RootModel[${t}]):\n    model_config = ConfigDict(strict=True)`,go:`type Root = ${t}`};
+  return [start[f],...blocks,end[f]].filter(Boolean).join('\n\n')+'\n';
+}
+function generate() {
+  if (!pro() && format === 'api') format = 'ts';
+  buttons.forEach(b => b.setAttribute('aria-pressed',String(b.dataset.format === format)));
+  $('outputLabel').textContent = formats[format][0]+' output';
+  output.value = ''; $('copy').disabled = $('save').disabled = true;
+  if (!input.value.trim()) return say('Paste JSON or load the sample to get started.');
+  try {
+    const docs = batch && pro() ? input.value.split(/^[^\S\r\n]*---[^\S\r\n]*\r?$/m) : [input.value];
+    const samples = docs.map((text,i) => {
+      try { return JSON.parse(text,(_,v) => {
+        if (typeof v === 'number' && !Number.isFinite(v)) throw new Error('Number exceeds the browser’s numeric range.');
+        return v;
+      }); } catch (e) { throw new Error(`Document ${i+1}: ${e.message}`); }
+    });
+    output.value = emit(infer(samples),format);
+    $('copy').disabled = $('save').disabled = false;
+    say(`Generated ${formats[format][0]} from ${docs.length} JSON document${docs.length===1?'':'s'}.`);
+  } catch (e) { say(e.message,true); }
+}
+window.onProUnlocked = () => {
+  for (const el of [$('batch'),$('nullable'),$('optional'),document.querySelector('[data-format="api"]')]) el.disabled = !pro();
+  if (!pro()) batch = false;
+  $('batch').setAttribute('aria-pressed',String(batch));
+  $('proState').textContent = pro() ? 'Unlocked' : 'Locked';
+  $('hint').textContent = batch ? 'Separate JSON documents with --- on its own line. Samples are merged into one schema.' : 'Paste one JSON document. Array items are inferred together.';
+  generate();
+};
+$('sample').onclick = () => {
+  const records = [{id:101,name:'Notebook',stock:12,note:null,tags:['paper']},{id:102,name:'Pen',stock:0,note:'Blue ink',discount:0.15,tags:[]}];
+  input.value = batch && pro() ? records.map(v => q(v,null,2)).join('\n---\n') : q({items:records},null,2);
+  generate();
+};
+$('generate').onclick = generate;
+buttons.forEach(b => b.onclick = () => { format = b.dataset.format; generate(); });
+$('batch').onclick = () => { if (pro()) { batch = !batch; window.onProUnlocked(); } };
+$('nullable').onchange = $('optional').onchange = generate;
+input.oninput = () => { $('copy').disabled = $('save').disabled = true; say('Input changed. Choose Generate to refresh the output.'); };
+input.onkeydown = e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); generate(); } };
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(output.value); say('Copied to clipboard.'); }
+  catch { output.focus(); output.select(); say('Output selected. Press Ctrl+C or Command+C to copy.'); }
+};
+$('save').onclick = () => {
+  const a = document.createElement('a'), url = URL.createObjectURL(new Blob([output.value],{type:'text/plain;charset=utf-8'}));
+  a.href = url; a.download = (format === 'api' ? 'openapi' : 'models')+'.'+formats[format][1];
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url),1000);
+};
+window.onProUnlocked();
+</script>
+</body>
+</html>
