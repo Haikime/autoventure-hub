@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Obsidian Solo Builder &amp; Revenue OS Vault Template (.zip) · AutoVenture Templates</title>
+<meta name="description" content="Complete Markdown vault with project specs, KPI dashboards, weekly review templates, launch checklists, and Dataview query snippets.">
+<style>
+:root{color-scheme:dark;--bg:#0b1015;--card:#131b22;--line:#243440;--text:#eaf2f6;--muted:#96aab6;--mint:#6ee8bb;--blue:#86c8ff;font-family:Inter,system-ui,sans-serif}
+body{margin:0;background:var(--bg);color:var(--text);line-height:1.65}
+main{width:min(880px,100% - 36px);margin:0 auto;padding:38px 0 68px}
+a{color:var(--blue)}.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin:16px 0}
+pre{background:#0a1217;border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;font:12px/1.55 Consolas,monospace;max-height:320px}
+</style></head><body><main>
+<a href="../../">← Back to AutoVenture Hub</a>
+<h1>Obsidian Solo Builder &amp; Revenue OS Vault Template (.zip)</h1>
+<p style="color:var(--muted)">Complete Markdown vault with project specs, KPI dashboards, weekly review templates, launch checklists, and Dataview query snippets.</p>
+<div class="box"><h2>What's Included</h2><ul><li>Five ready-to-use Markdown files: a home dashboard and four reusable operational templates.</li><li>Dataview automatically surfaces active projects, overdue decisions, scheduled launches, completed KPI snapshots, and recent weekly decisions.</li><li>KPI definitions distinguish cash collected from recurring revenue and preserve the difference between zero and missing data.</li><li>Project specs include a test before building; launch checklists include release gates, pause triggers, and rollback verification.</li><li>Works with plain Obsidian Markdown; Dataview adds automatic tables but is not required to use the templates.</li></ul></div>
+<div class="box"><h2>Sample Preview</h2><pre># Solo Builder &amp; Revenue OS
+
+&gt; **Operating rule:** Pick one outcome for the week. Keep one project in progress unless a second has a named reason and a fixed time budget.
+
+## Start here
+
+- [[Templates/Project Spec|Scope a project]] before committing build time.
+- [[Templates/Launch Checklist|Plan a launch]] with success criteria and a rollback path.
+- [[Templates/KPI Snapshot|Record the weekly numbers]] before making decisions.
+- [[Templates/Weekly Review|Run the weekly review]] and commit the next action.
+
+## This week&#x27;s focus
+
+- **Outcome:**
+- **Metric and target:**
+- **Next action I can finish in 60 minutes:**
+- **Work I&#x27;m not doing this week:**
+
+## Projects in progress
+
+```dataview
+TABLE WITHOUT ID file.link AS Project, outcome AS Outcome, next_action AS &quot;Next action&quot;, review_on AS &quot;Review on&quot;
+FROM &quot;Projects&quot;
+WHERE type = &quot;project&quot; AND status = &quot;active&quot;
+SORT review_on ASC, file.name ASC
+```
+
+## Projects due for a decision
+
+```dataview
+TABLE WITHOUT ID file.link AS Project, status AS Status, review_on AS &quot;Review on&quot;, next_action AS &quot;Next action&quot;
+FROM &quot;Projects&quot;
+WHERE type = &quot;project&quot; AND (status = &quot;active&quot; OR status = &quot;blocked&quot;) AND review_on AND review_on &lt;= date(today)
+SORT review_on ASC
+```
+
+## Launch calendar
+
+```dataview
+TABLE WITHOUT ID file.link AS Launch, project AS Project, launch_on AS &quot;Launch on&quot;, status AS Status
+FROM &quot;Launches&quot;
+WHERE type = &quot;launch&quot; AND (status </pre></div>
+
+<!-- AutoVenture Base USDC Pro Unlock Widget -->
+<style>
+.av-pay-bar{margin:20px 0;padding:16px 18px;border:1px solid #2b4c46;border-radius:12px;background:linear-gradient(135deg,#102124,#141d24);color:#e8f3f1;font-family:Inter,system-ui,sans-serif}
+.av-pay-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.av-pay-badge{display:inline-block;padding:3px 9px;border-radius:999px;background:#1f4f42;color:#7ef0c4;font-size:12px;font-weight:700}
+.av-pay-addr{font-family:Consolas,monospace;font-size:12px;background:#0b1318;border:1px solid #2c4049;padding:6px 9px;border-radius:7px;word-break:break-all;color:#9fd4ff}
+.av-pay-btn{display:inline-block;text-decoration:none;cursor:pointer;border:1px solid #5be3b3;background:#5be3b3;color:#0b221b;font-weight:700;padding:7px 13px;border-radius:7px;font-size:13px}
+.av-pay-btn.ghost{background:#1b2c34;color:#d9edf5;border-color:#3a525e}
+.av-pay-input{flex:1;min-width:240px;padding:7px 10px;border-radius:7px;border:1px solid #3c5460;background:#0b1318;color:#e8f3f1;font-family:Consolas,monospace;font-size:12px}
+.av-pay-msg{margin-top:8px;font-size:12px;color:#8ee8c5}
+.av-pay-msg.err{color:#f7c96e}
+</style>
+<section class="av-pay-bar" id="av-paywall">
+  <div class="av-pay-row">
+    <div>
+      <span class="av-pay-badge" id="av-pro-badge">PRO UNLOCK · $1.39 USDC (≈ ¥9.9) · Base</span>
+      <div style="margin-top:6px;font-size:13px;color:#b7cbd4">Send <strong>$1.39 USDC (≈ ¥9.9)</strong> on <strong>Base</strong> to unlock lifetime Pro / full download directly on-chain — zero login, instant verification.</div>
+    </div>
+    <button type="button" class="av-pay-btn ghost" id="av-copy-addr">Copy Base Address</button>
+  </div>
+  <div style="margin-top:10px" class="av-pay-addr" id="av-wallet-text">0xc6e7c82d7c37322b9dcdd419070b9f6a38ba383e</div>
+  <div class="av-pay-row" style="margin-top:10px">
+    <input class="av-pay-input" id="av-tx-input" placeholder="Paste Base USDC transaction hash (0x...)" autocomplete="off">
+    <button type="button" class="av-pay-btn" id="av-verify-tx">Verify On-Chain &amp; Unlock</button>
+  </div>
+  <div id="av-dl-wrap" style="display:none;margin-top:10px"><a class="av-pay-btn" id="av-dl-link" href="obsidian-indie-hacker-os-bundle.zip" download>Download Unlocked Bundle ↓</a></div>
+  <div class="av-pay-msg" id="av-pay-msg"></div>
+</section>
+<script>
+(function(){
+  const cfg = {"wallet": "0xc6e7c82d7c37322b9dcdd419070b9f6a38ba383e", "priceUsd": 1.39, "toolSlug": "tpl-obsidian-indie-hacker-os", "toolTitle": "Obsidian Solo Builder & Revenue OS Vault Template (.zip)", "rpcUrl": "https://base-rpc.publicnode.com", "usdcContract": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", "transferTopic": "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef", "downloadFile": "obsidian-indie-hacker-os-bundle.zip"};
+  const storageKey = "av_pro_" + cfg.toolSlug;
+  function setMsg(text, isErr) {
+    const el = document.getElementById("av-pay-msg");
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle("err", !!isErr);
+  }
+  function applyPro(txHash) {
+    window.AUTOVENTURE_PRO = true;
+    const badge = document.getElementById("av-pro-badge");
+    if (badge) badge.textContent = "PRO UNLOCKED ✓";
+    const dl = document.getElementById("av-dl-wrap");
+    if (dl) dl.style.display = "block";
+    setMsg("Unlocked" + (txHash ? " (verified tx " + txHash.slice(0, 12) + "...)" : "") + ".", false);
+    if (typeof window.onProUnlocked === "function") {
+      try { window.onProUnlocked(txHash || ""); } catch (e) {}
+    }
+    document.dispatchEvent(new CustomEvent("autoventure:pro-unlocked", {detail: {txHash: txHash || ""}}));
+  }
+  if (localStorage.getItem(storageKey)) {
+    applyPro(localStorage.getItem(storageKey));
+  }
+  const copyBtn = document.getElementById("av-copy-addr");
+  if (copyBtn) copyBtn.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(cfg.wallet); setMsg("Base USDC address copied.", false); }
+    catch { setMsg("Select and copy the address above.", true); }
+  });
+  const verifyBtn = document.getElementById("av-verify-tx");
+  if (verifyBtn) verifyBtn.addEventListener("click", async () => {
+    const tx = (document.getElementById("av-tx-input")?.value || "").trim();
+    if (!/^0x[0-9a-fA-F]{64}$/.test(tx)) { setMsg("Enter a valid 66-character 0x transaction hash.", true); return; }
+    if (!/^0x[0-9a-fA-F]{40}$/.test(cfg.wallet)) { setMsg("Wallet address is not configured.", true); return; }
+    setMsg("Verifying transaction on Base mainnet...", false);
+    try {
+      const res = await fetch(cfg.rpcUrl, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({jsonrpc: "2.0", id: 1, method: "eth_getTransactionReceipt", params: [tx]})
+      });
+      const data = await res.json();
+      const receipt = data && data.result;
+      if (!receipt) { setMsg("Transaction not confirmed yet on Base. Wait 5 seconds and retry.", true); return; }
+      if (receipt.status !== "0x1") { setMsg("Transaction failed on-chain.", true); return; }
+      const expectedTo = "0x" + cfg.wallet.slice(2).padStart(64, "0");
+      const minUnits = BigInt(Math.round(cfg.priceUsd * 1000000));
+      let paid = 0n;
+      for (const log of (receipt.logs || [])) {
+        if ((log.address || "").toLowerCase() !== cfg.usdcContract) continue;
+        if (!log.topics || log.topics.length < 3) continue;
+        if ((log.topics[0] || "").toLowerCase() !== cfg.transferTopic) continue;
+        if ((log.topics[2] || "").toLowerCase() !== expectedTo) continue;
+        paid += BigInt(log.data || "0x0");
+      }
+      if (paid < minUnits) {
+        setMsg("No qualifying Base USDC transfer (>= $" + cfg.priceUsd.toFixed(2) + ") to this wallet found in tx.", true);
+        return;
+      }
+      localStorage.setItem(storageKey, tx);
+      applyPro(tx);
+    } catch (err) {
+      setMsg("RPC verification failed: " + (err && err.message ? err.message : String(err)), true);
+    }
+  });
+})();
+</script>
+
+</main></body></html>
